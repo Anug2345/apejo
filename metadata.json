@@ -1,0 +1,6 @@
+{
+  "name": "Apéjo Billing Workspace",
+  "description": "Locked-template invoice and receipt generator with live A4 preview, PDF & PNG export, business settings, and document history for Apéjo.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
