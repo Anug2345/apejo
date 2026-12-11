@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { AnimatePresence, MotionConfig } from 'motion/react';
 import {
   FilePlus2,
   History,
@@ -26,6 +27,7 @@ import {
 } from './lib/numberToWords';
 import { BillingDocument, BusinessSettings, DocumentType } from './types/billing';
 import { ApejoLogoSvg } from './components/ApejoLogoSvg';
+import { SplashScreen } from './components/SplashScreen';
 import { LoginView } from './components/LoginView';
 import { DashboardView } from './components/DashboardView';
 import { DocumentEditor } from './components/DocumentEditor';
@@ -104,6 +106,7 @@ export default function App() {
   const [editorDraft, setEditorDraft] = useState<BillingDocument | null>(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [fallbackUnlockUntil, setFallbackUnlockUntil] = useState(0);
+  const [minSplashDone, setMinSplashDone] = useState(false);
   const [quickExportNotice, setQuickExportNotice] = useState<{
     type: 'success' | 'error';
     text: string;
@@ -115,6 +118,11 @@ export default function App() {
 
   const isSettingsUnlocked =
     Math.max(settingsUnlockedUntil, fallbackUnlockUntil) > Date.now();
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => setMinSplashDone(true), 950);
+    return () => window.clearTimeout(timer);
+  }, []);
 
   useEffect(() => {
     if (!mobileMenuOpen) return;
@@ -245,21 +253,24 @@ export default function App() {
     setBusinessSettings(saved);
   };
 
-  if (!authReady) {
-    return (
-      <div className="min-h-screen bg-[#f8f8f7] flex items-center justify-center">
-        <div className="text-sm font-medium text-neutral-600">Loading workspace...</div>
-      </div>
-    );
-  }
+  const showSplash = !authReady || !minSplashDone;
 
-  if (!user || !businessSettings) {
+  if (showSplash || !user || !businessSettings) {
     return (
-      <LoginView
-        onSignIn={signInWithGoogle}
-        isSigningIn={isSigningIn}
-        authError={authError}
-      />
+      <MotionConfig reducedMotion="user">
+        <AnimatePresence mode="wait">
+          {showSplash ? (
+            <SplashScreen key="splash" />
+          ) : (
+            <LoginView
+              key="onboarding"
+              onSignIn={signInWithGoogle}
+              isSigningIn={isSigningIn}
+              authError={authError}
+            />
+          )}
+        </AnimatePresence>
+      </MotionConfig>
     );
   }
 
@@ -275,6 +286,7 @@ export default function App() {
           : 'Business Settings';
 
   return (
+    <MotionConfig reducedMotion="user">
     <div className="min-h-screen bg-[#f8f8f7] flex flex-col lg:flex-row">
       {/* Mobile Drawer Backdrop */}
       {mobileMenuOpen && (
@@ -544,5 +556,6 @@ export default function App() {
         </div>
       )}
     </div>
+    </MotionConfig>
   );
 }
