@@ -27,6 +27,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const activeDocs = documents.filter((d) => d.status !== 'voided');
   const invoices = activeDocs.filter((d) => d.docType === 'invoice');
   const receipts = activeDocs.filter((d) => d.docType === 'receipt');
+  const totalGeneratedInvoices = documents.filter((d) => d.docType === 'invoice').length;
+  const totalGeneratedReceipts = documents.filter((d) => d.docType === 'receipt').length;
   const totalBilled = activeDocs.reduce((sum, d) => sum + (d.totalAmount || 0), 0);
 
   const nextInv = padDocumentNumber(settings.nextInvoiceNumber);
@@ -44,7 +46,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 Locked A4 Invoice Master
               </span>
               <span className="text-xs font-mono text-neutral-500 tabular-nums shrink-0">
-                Next #{nextInv}
+                Next #{nextInv} · {totalGeneratedInvoices} generated
               </span>
             </div>
             <h2 className="mt-2 text-lg sm:text-xl font-semibold text-neutral-900">
@@ -74,7 +76,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 Locked A4 Payment Receipt Master
               </span>
               <span className="text-xs font-mono text-neutral-500 tabular-nums shrink-0">
-                Next #{nextRct}
+                Next #{nextRct} · {totalGeneratedReceipts} generated
               </span>
             </div>
             <h2 className="mt-2 text-lg sm:text-xl font-semibold text-neutral-900">

@@ -331,42 +331,37 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         </div>
 
         <div className="space-y-4">
-          <h3 className="text-sm font-semibold text-neutral-900 border-b border-neutral-100 pb-2">
-            Automatic Numbering & Currency
-          </h3>
+          <div className="border-b border-neutral-100 pb-2">
+            <h3 className="text-sm font-semibold text-neutral-900">
+              Automatic Numbering & Currency
+            </h3>
+            <p className="text-[11px] text-neutral-500 mt-0.5">
+              Invoice and receipt numbers are automatically generated based on the number of documents generated.
+            </p>
+          </div>
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
             <div>
               <label className="block text-xs font-medium text-neutral-700 mb-1.5">
-                Next Invoice #
+                Next Invoice # (Auto)
               </label>
               <input
-                type="number"
-                min={1}
-                max={9999999}
-                required
-                disabled={!isUnlocked}
-                value={form.nextInvoiceNumber}
-                onChange={(e) =>
-                  setForm({ ...form, nextInvoiceNumber: Number(e.target.value) || 1 })
-                }
-                className="w-full h-10 px-3 text-sm font-mono tabular-nums bg-white border border-neutral-300 rounded-lg disabled:bg-neutral-50 disabled:text-neutral-500"
+                type="text"
+                readOnly
+                disabled
+                value={String(form.nextInvoiceNumber).padStart(6, '0')}
+                className="w-full h-10 px-3 text-sm font-mono tabular-nums bg-neutral-50 text-neutral-600 border border-neutral-200 rounded-lg"
               />
             </div>
             <div>
               <label className="block text-xs font-medium text-neutral-700 mb-1.5">
-                Next Receipt #
+                Next Receipt # (Auto)
               </label>
               <input
-                type="number"
-                min={1}
-                max={9999999}
-                required
-                disabled={!isUnlocked}
-                value={form.nextReceiptNumber}
-                onChange={(e) =>
-                  setForm({ ...form, nextReceiptNumber: Number(e.target.value) || 1 })
-                }
-                className="w-full h-10 px-3 text-sm font-mono tabular-nums bg-white border border-neutral-300 rounded-lg disabled:bg-neutral-50 disabled:text-neutral-500"
+                type="text"
+                readOnly
+                disabled
+                value={String(form.nextReceiptNumber).padStart(6, '0')}
+                className="w-full h-10 px-3 text-sm font-mono tabular-nums bg-neutral-50 text-neutral-600 border border-neutral-200 rounded-lg"
               />
             </div>
             <div>

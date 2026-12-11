@@ -1,5 +1,5 @@
-import React, { useMemo, useState } from 'react';
-import { Ban, FileImage, FileText, Search, Trash2 } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Ban, CheckSquare, FileImage, FileText, Search, Square, Trash2 } from 'lucide-react';
 import { BillingDocument, BusinessSettings } from '../types/billing';
 import { formatCurrencyNumber } from '../lib/numberToWords';
 
@@ -11,6 +11,7 @@ interface HistoryViewProps {
   onQuickExport: (doc: BillingDocument, format: 'pdf' | 'png') => void;
   onVoidDocument: (docId: string) => Promise<void>;
   onDeleteDocument: (docId: string) => Promise<void>;
+  onDeleteDocuments: (docIds: string[]) => Promise<void>;
   onCreateInvoice: () => void;
 }
 
@@ -22,12 +23,17 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
   onQuickExport,
   onVoidDocument,
   onDeleteDocument,
+  onDeleteDocuments,
   onCreateInvoice,
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [typeFilter, setTypeFilter] = useState<'all' | 'invoice' | 'receipt'>('all');
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [isBulkDeleting, setIsBulkDeleting] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [bulkConfirmMode, setBulkConfirmMode] = useState<'selected' | 'all' | null>(null);
+  const [historyError, setHistoryError] = useState<string | null>(null);
 
   const filteredDocs = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -42,9 +48,65 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
     });
   }, [documents, searchQuery, typeFilter]);
 
+  const selectableFilteredIds = useMemo(
+    () => filteredDocs.map((d) => d.id).filter((id): id is string => Boolean(id)),
+    [filteredDocs]
+  );
+
+  const allDocIds = useMemo(
+    () => documents.map((d) => d.id).filter((id): id is string => Boolean(id)),
+    [documents]
+  );
+
+  // Clean up selectedIds if documents change
+  useEffect(() => {
+    const validSet = new Set(allDocIds);
+    setSelectedIds((prev) => prev.filter((id) => validSet.has(id)));
+  }, [allDocIds]);
+
+  const allFilteredSelected =
+    selectableFilteredIds.length > 0 &&
+    selectableFilteredIds.every((id) => selectedIds.includes(id));
+
+  const toggleSelectId = (docId: string) => {
+    setBulkConfirmMode(null);
+    setSelectedIds((prev) =>
+      prev.includes(docId) ? prev.filter((id) => id !== docId) : [...prev, docId]
+    );
+  };
+
+  const toggleSelectAllFiltered = () => {
+    setBulkConfirmMode(null);
+    if (allFilteredSelected) {
+      const visibleSet = new Set(selectableFilteredIds);
+      setSelectedIds((prev) => prev.filter((id) => !visibleSet.has(id)));
+    } else {
+      setSelectedIds((prev) => Array.from(new Set([...prev, ...selectableFilteredIds])));
+    }
+  };
+
+  const handleConfirmBulkDelete = async () => {
+    const targetIds = bulkConfirmMode === 'selected' ? selectedIds : allDocIds;
+    if (targetIds.length === 0) return;
+
+    setIsBulkDeleting(true);
+    setHistoryError(null);
+    try {
+      await onDeleteDocuments(targetIds);
+      setSelectedIds([]);
+      setBulkConfirmMode(null);
+    } catch (err) {
+      setHistoryError(
+        err instanceof Error ? err.message : 'Unable to delete document history.'
+      );
+    } finally {
+      setIsBulkDeleting(false);
+    }
+  };
+
   return (
-    <div className="max-w-6xl mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-6">
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+    <div className="max-w-6xl mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-5 sm:space-y-6">
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div>
           <h2 className="text-xl font-semibold text-neutral-900">Document History</h2>
           <p className="text-xs text-neutral-500 mt-0.5">
@@ -52,7 +114,7 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
           </p>
         </div>
 
-        <div className="flex flex-col sm:flex-row sm:items-center gap-3 w-full md:w-auto">
+        <div className="flex flex-col sm:flex-row sm:items-center gap-3 w-full lg:w-auto">
           <div className="relative w-full sm:w-64">
             <Search className="w-4 h-4 text-neutral-400 absolute left-3 top-1/2 -translate-y-1/2" />
             <input
@@ -80,8 +142,109 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
               </button>
             ))}
           </div>
+
+          {allDocIds.length > 0 && (
+            <button
+              type="button"
+              data-testid="btn-delete-all-history"
+              disabled={isBulkDeleting}
+              onClick={() =>
+                setBulkConfirmMode((prev) => (prev === 'all' ? null : 'all'))
+              }
+              className="inline-flex items-center justify-center gap-1.5 h-9 px-3.5 text-xs font-medium text-red-700 bg-red-50 hover:bg-red-100 border border-red-200 rounded-lg transition-colors whitespace-nowrap shrink-0 disabled:opacity-50"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              Delete History
+            </button>
+          )}
         </div>
       </div>
+
+      {/* Contextual Multi-Select Action Bar or Bulk Delete Confirmation */}
+      {(selectedIds.length > 0 || bulkConfirmMode) && (
+        <div
+          className={`px-4 py-3 rounded-xl border flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+            bulkConfirmMode
+              ? 'bg-red-50 border-red-200 text-red-900'
+              : 'bg-white border-neutral-200 text-neutral-800'
+          }`}
+        >
+          <div className="text-xs font-medium">
+            {bulkConfirmMode === 'all' ? (
+              <span>
+                Permanently delete all <strong>{allDocIds.length}</strong> saved{' '}
+                {allDocIds.length === 1 ? 'document' : 'documents'} from your history? This cannot be undone.
+              </span>
+            ) : bulkConfirmMode === 'selected' ? (
+              <span>
+                Permanently delete the <strong>{selectedIds.length}</strong> selected{' '}
+                {selectedIds.length === 1 ? 'document' : 'documents'}? This cannot be undone.
+              </span>
+            ) : (
+              <span>
+                <strong>{selectedIds.length}</strong>{' '}
+                {selectedIds.length === 1 ? 'document' : 'documents'} selected
+              </span>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {bulkConfirmMode ? (
+              <>
+                <button
+                  type="button"
+                  data-testid="btn-confirm-bulk-delete"
+                  disabled={isBulkDeleting}
+                  onClick={handleConfirmBulkDelete}
+                  className="px-3.5 py-1.5 text-xs font-semibold text-white bg-red-600 hover:bg-red-700 rounded-lg transition-colors disabled:opacity-50 whitespace-nowrap"
+                >
+                  {isBulkDeleting
+                    ? 'Deleting...'
+                    : bulkConfirmMode === 'all'
+                      ? `Delete All (${allDocIds.length})`
+                      : `Confirm Delete (${selectedIds.length})`}
+                </button>
+                <button
+                  type="button"
+                  disabled={isBulkDeleting}
+                  onClick={() => setBulkConfirmMode(null)}
+                  className="px-3 py-1.5 text-xs font-medium text-neutral-700 bg-white border border-neutral-300 hover:bg-neutral-50 rounded-lg transition-colors whitespace-nowrap"
+                >
+                  Cancel
+                </button>
+              </>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  data-testid="btn-delete-selected-history"
+                  onClick={() => setBulkConfirmMode('selected')}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white bg-red-600 hover:bg-red-700 rounded-lg transition-colors whitespace-nowrap"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  Delete Selected ({selectedIds.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSelectedIds([])}
+                  className="px-3 py-1.5 text-xs font-medium text-neutral-600 hover:text-neutral-900 whitespace-nowrap"
+                >
+                  Clear Selection
+                </button>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+
+      {historyError && (
+        <div
+          role="alert"
+          className="px-4 py-2.5 rounded-lg text-xs font-medium bg-red-50 border border-red-200 text-red-800"
+        >
+          {historyError}
+        </div>
+      )}
 
       <div className="bg-white border border-neutral-200 rounded-xl overflow-hidden">
         {isLoading ? (
@@ -112,40 +275,81 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
           </div>
         ) : (
           <>
+            {/* Mobile Select-All Strip (< md) */}
+            <div className="md:hidden px-4 py-2.5 bg-neutral-50 border-b border-neutral-200 flex items-center justify-between">
+              <button
+                type="button"
+                onClick={toggleSelectAllFiltered}
+                className="inline-flex items-center gap-2 text-xs font-medium text-neutral-700"
+              >
+                {allFilteredSelected ? (
+                  <CheckSquare className="w-4 h-4 text-[#C38C00]" />
+                ) : (
+                  <Square className="w-4 h-4 text-neutral-400" />
+                )}
+                {allFilteredSelected ? 'Deselect All' : `Select All (${selectableFilteredIds.length})`}
+              </button>
+              <span className="text-[11px] text-neutral-500">
+                {filteredDocs.length} {filteredDocs.length === 1 ? 'item' : 'items'}
+              </span>
+            </div>
+
             {/* Mobile Card List (< md) */}
             <div className="md:hidden divide-y divide-neutral-100">
               {filteredDocs.map((docItem) => {
-                const isBusy = busyId === docItem.id;
+                const isBusy = busyId === docItem.id || isBulkDeleting;
                 const isVoided = docItem.status === 'voided';
                 const isConfirmingDelete = confirmDeleteId === docItem.id;
+                const isSelected = Boolean(docItem.id && selectedIds.includes(docItem.id));
 
                 return (
-                  <div key={docItem.id} className="p-4 space-y-3">
+                  <div
+                    key={docItem.id}
+                    className={`p-4 space-y-3 transition-colors ${
+                      isSelected ? 'bg-[#faf7f0]' : ''
+                    }`}
+                  >
                     <div className="flex items-start justify-between gap-3">
-                      <div className="min-w-0">
-                        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">
-                          <span className="font-mono font-medium text-neutral-900 tabular-nums">
-                            {docItem.docNumber}
-                          </span>
-                          <span className="text-neutral-400">·</span>
-                          <span className="text-neutral-600 capitalize">{docItem.docType}</span>
-                          <span className="text-neutral-400">·</span>
-                          <span
-                            className={`font-medium capitalize ${
-                              isVoided
-                                ? 'text-red-600'
-                                : docItem.status === 'downloaded'
-                                  ? 'text-emerald-700'
-                                  : 'text-neutral-600'
-                            }`}
+                      <div className="flex items-start gap-2.5 min-w-0">
+                        {docItem.id && (
+                          <button
+                            type="button"
+                            aria-label={`Select ${docItem.docNumber}`}
+                            onClick={() => toggleSelectId(docItem.id!)}
+                            className="mt-0.5 text-neutral-400 hover:text-[#C38C00] shrink-0"
                           >
-                            {docItem.status}
-                          </span>
+                            {isSelected ? (
+                              <CheckSquare className="w-4 h-4 text-[#C38C00]" />
+                            ) : (
+                              <Square className="w-4 h-4" />
+                            )}
+                          </button>
+                        )}
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">
+                            <span className="font-mono font-medium text-neutral-900 tabular-nums">
+                              {docItem.docNumber}
+                            </span>
+                            <span className="text-neutral-400">·</span>
+                            <span className="text-neutral-600 capitalize">{docItem.docType}</span>
+                            <span className="text-neutral-400">·</span>
+                            <span
+                              className={`font-medium capitalize ${
+                                isVoided
+                                  ? 'text-red-600'
+                                  : docItem.status === 'downloaded'
+                                    ? 'text-emerald-700'
+                                    : 'text-neutral-600'
+                              }`}
+                            >
+                              {docItem.status}
+                            </span>
+                          </div>
+                          <div className="mt-1 text-sm font-semibold text-neutral-900 truncate">
+                            {docItem.customerName || 'Untitled Client'}
+                          </div>
+                          <div className="mt-0.5 text-xs text-neutral-500">{docItem.docDate}</div>
                         </div>
-                        <div className="mt-1 text-sm font-semibold text-neutral-900 truncate">
-                          {docItem.customerName || 'Untitled Client'}
-                        </div>
-                        <div className="mt-0.5 text-xs text-neutral-500">{docItem.docDate}</div>
                       </div>
                       <div className="text-right font-mono text-sm font-semibold text-neutral-900 tabular-nums shrink-0">
                         {settings.currencySymbol}
@@ -196,8 +400,8 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
                           <Ban className="w-3.5 h-3.5" />
                         </button>
                       )}
-                      {docItem.id && (
-                        isConfirmingDelete ? (
+                      {docItem.id &&
+                        (isConfirmingDelete ? (
                           <div className="inline-flex items-center gap-1">
                             <button
                               type="button"
@@ -234,8 +438,7 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
-                        )
-                      )}
+                        ))}
                     </div>
                   </div>
                 );
@@ -247,7 +450,21 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
               <table className="w-full text-left border-collapse">
                 <thead>
                   <tr className="border-b border-neutral-200 bg-neutral-50 text-xs font-medium text-neutral-500">
-                    <th className="py-3 px-6">Number</th>
+                    <th className="py-3 pl-5 pr-2 w-10">
+                      <button
+                        type="button"
+                        aria-label={allFilteredSelected ? 'Deselect all' : 'Select all'}
+                        onClick={toggleSelectAllFiltered}
+                        className="flex items-center justify-center text-neutral-500 hover:text-[#C38C00]"
+                      >
+                        {allFilteredSelected ? (
+                          <CheckSquare className="w-4 h-4 text-[#C38C00]" />
+                        ) : (
+                          <Square className="w-4 h-4" />
+                        )}
+                      </button>
+                    </th>
+                    <th className="py-3 px-4">Number</th>
                     <th className="py-3 px-4">Type</th>
                     <th className="py-3 px-4">Bill To</th>
                     <th className="py-3 px-4">Date</th>
@@ -258,13 +475,35 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
                 </thead>
                 <tbody className="divide-y divide-neutral-100 text-sm">
                   {filteredDocs.map((docItem) => {
-                    const isBusy = busyId === docItem.id;
+                    const isBusy = busyId === docItem.id || isBulkDeleting;
                     const isVoided = docItem.status === 'voided';
                     const isConfirmingDelete = confirmDeleteId === docItem.id;
+                    const isSelected = Boolean(docItem.id && selectedIds.includes(docItem.id));
 
                     return (
-                      <tr key={docItem.id} className="hover:bg-neutral-50/80 transition-colors">
-                        <td className="py-3.5 px-6 font-mono text-xs font-medium text-neutral-900 tabular-nums">
+                      <tr
+                        key={docItem.id}
+                        className={`transition-colors ${
+                          isSelected ? 'bg-[#faf7f0]' : 'hover:bg-neutral-50/80'
+                        }`}
+                      >
+                        <td className="py-3.5 pl-5 pr-2">
+                          {docItem.id && (
+                            <button
+                              type="button"
+                              aria-label={`Select ${docItem.docNumber}`}
+                              onClick={() => toggleSelectId(docItem.id!)}
+                              className="flex items-center justify-center text-neutral-400 hover:text-[#C38C00]"
+                            >
+                              {isSelected ? (
+                                <CheckSquare className="w-4 h-4 text-[#C38C00]" />
+                              ) : (
+                                <Square className="w-4 h-4" />
+                              )}
+                            </button>
+                          )}
+                        </td>
+                        <td className="py-3.5 px-4 font-mono text-xs font-medium text-neutral-900 tabular-nums">
                           {docItem.docNumber}
                         </td>
                         <td className="py-3.5 px-4 text-xs text-neutral-600 capitalize">
@@ -340,8 +579,8 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
                                 <Ban className="w-4 h-4" />
                               </button>
                             )}
-                            {docItem.id && (
-                              isConfirmingDelete ? (
+                            {docItem.id &&
+                              (isConfirmingDelete ? (
                                 <div className="inline-flex items-center gap-1 ml-1">
                                   <button
                                     type="button"
@@ -378,8 +617,7 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
                                 >
                                   <Trash2 className="w-4 h-4" />
                                 </button>
-                              )
-                            )}
+                              ))}
                           </div>
                         </td>
                       </tr>

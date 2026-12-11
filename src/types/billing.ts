@@ -84,6 +84,6 @@ export const DEFAULT_APEJO_SETTINGS: Omit<BusinessSettings, 'ownerId'> = {
   bankName: 'Access Bank Plc',
   currencySymbol: '₦',
   currencyWord: 'Naira',
-  nextInvoiceNumber: 67,
-  nextReceiptNumber: 19,
+  nextInvoiceNumber: 1,
+  nextReceiptNumber: 1,
 };

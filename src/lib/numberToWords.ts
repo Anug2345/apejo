@@ -164,3 +164,26 @@ export function getExportFilename(docType: 'invoice' | 'receipt', docNumber: str
     : `${prefix}-${cleanNumber}`;
   return `APEJO_${normalized}.${ext}`;
 }
+
+export function computeNextSequence(
+  documents: ReadonlyArray<{ docType: 'invoice' | 'receipt'; docNumber: string }>,
+  docType: 'invoice' | 'receipt'
+): number {
+  const ofType = documents.filter((d) => d.docType === docType);
+  if (ofType.length === 0) {
+    return 1;
+  }
+
+  let maxSeq = 0;
+  for (const item of ofType) {
+    const digits = String(item.docNumber || '').replace(/\D/g, '');
+    if (digits) {
+      const parsed = Number.parseInt(digits, 10);
+      if (Number.isFinite(parsed) && parsed > maxSeq && parsed <= 9999999) {
+        maxSeq = parsed;
+      }
+    }
+  }
+
+  return Math.max(ofType.length + 1, maxSeq + 1);
+}

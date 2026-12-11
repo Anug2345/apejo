@@ -269,15 +269,23 @@ export async function saveBillingDocument(
 
       if (options.incrementCounterIfNew) {
         const settingsRef = doc(db, 'users', uid, 'settings', 'business');
+        const digits = basePayload.docNumber.replace(/\D/g, '');
+        const savedSeq = digits ? Number.parseInt(digits, 10) : 0;
         if (draft.docType === 'invoice') {
-          const nextNum = settings.nextInvoiceNumber + 1;
+          const nextNum = Math.min(
+            9999999,
+            Math.max(1, (Number.isFinite(savedSeq) && savedSeq > 0 ? savedSeq : settings.nextInvoiceNumber) + 1)
+          );
           batch.update(settingsRef, {
             nextInvoiceNumber: nextNum,
             updatedAt: serverTimestamp(),
           });
           updatedSettings = { ...updatedSettings, nextInvoiceNumber: nextNum };
         } else {
-          const nextNum = settings.nextReceiptNumber + 1;
+          const nextNum = Math.min(
+            9999999,
+            Math.max(1, (Number.isFinite(savedSeq) && savedSeq > 0 ? savedSeq : settings.nextReceiptNumber) + 1)
+          );
           batch.update(settingsRef, {
             nextReceiptNumber: nextNum,
             updatedAt: serverTimestamp(),
@@ -352,5 +360,24 @@ export async function deleteBillingDocument(docId: string): Promise<void> {
     await deleteDoc(doc(db, 'documents', docId));
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function deleteBillingDocuments(docIds: string[]): Promise<void> {
+  const uniqueIds = Array.from(new Set(docIds.filter(Boolean)));
+  if (uniqueIds.length === 0) return;
+
+  const CHUNK_SIZE = 450;
+  try {
+    for (let i = 0; i < uniqueIds.length; i += CHUNK_SIZE) {
+      const chunk = uniqueIds.slice(i, i + CHUNK_SIZE);
+      const batch = writeBatch(db);
+      for (const id of chunk) {
+        batch.delete(doc(db, 'documents', id));
+      }
+      await batch.commit();
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, 'documents');
   }
 }

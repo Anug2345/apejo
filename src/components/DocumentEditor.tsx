@@ -7,6 +7,7 @@ import {
   Lock,
   Plus,
   Printer,
+  RefreshCw,
   Save,
   Trash2,
 } from 'lucide-react';
@@ -24,11 +25,13 @@ import { exportDocumentAsPdf, exportDocumentAsPng } from '../lib/exportDocument'
 interface DocumentEditorProps {
   draft: BillingDocument;
   settings: BusinessSettings;
+  generatedCount?: number;
   onChange: (updated: BillingDocument) => void;
   onSave: (
     docToSave: BillingDocument,
     options?: { exportFormat?: 'pdf' | 'png' }
   ) => Promise<BillingDocument>;
+  onStartNew?: () => void;
   onOpenSettings: () => void;
 }
 
@@ -88,8 +91,10 @@ const NumericInput: React.FC<NumericInputProps> = ({
 export const DocumentEditor: React.FC<DocumentEditorProps> = ({
   draft,
   settings,
+  generatedCount = 0,
   onChange,
   onSave,
+  onStartNew,
   onOpenSettings,
 }) => {
   const previewContainerRef = useRef<HTMLDivElement>(null);
@@ -104,6 +109,7 @@ export const DocumentEditor: React.FC<DocumentEditorProps> = ({
   const [isSaving, setIsSaving] = useState(false);
   const [isExporting, setIsExporting] = useState<'pdf' | 'png' | null>(null);
   const [downloadMenuOpen, setDownloadMenuOpen] = useState(false);
+  const [manualNumberEdited, setManualNumberEdited] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   useEffect(() => {
@@ -269,9 +275,31 @@ export const DocumentEditor: React.FC<DocumentEditorProps> = ({
   };
 
   const isReceipt = draft.docType === 'receipt';
+  const docLabel = isReceipt ? 'receipt' : 'invoice';
   const defaultAutoNumber = padDocumentNumber(
     isReceipt ? settings.nextReceiptNumber : settings.nextInvoiceNumber
   );
+
+  // Reset manual-edit tracking when switching between document types or loading a saved record
+  useEffect(() => {
+    setManualNumberEdited(false);
+  }, [draft.id, draft.docType]);
+
+  // If the user opened an unsaved draft before Firestore history finished loading,
+  // keep its auto-generated number synced with the computed sequence unless edited manually.
+  useEffect(() => {
+    if (!draft.id && !manualNumberEdited && draft.docNumber !== defaultAutoNumber) {
+      onChange({
+        ...draft,
+        docNumber: defaultAutoNumber,
+      });
+    }
+  }, [draft, defaultAutoNumber, manualNumberEdited, onChange]);
+
+  const handleAutoGenerateNumber = () => {
+    setManualNumberEdited(false);
+    onChange(recalculateDocument({ docNumber: defaultAutoNumber }));
+  };
 
   return (
     <div className="flex flex-col xl:flex-row min-h-[calc(100vh-64px)] xl:h-[calc(100vh-64px)] xl:overflow-hidden">
@@ -351,22 +379,23 @@ export const DocumentEditor: React.FC<DocumentEditorProps> = ({
           {/* Document Metadata */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <div className="flex items-center justify-between mb-1.5">
+              <div className="flex items-center justify-between gap-2 mb-1.5">
                 <label
                   htmlFor="doc-number-input"
                   className="text-xs font-medium text-neutral-700"
                 >
                   {isReceipt ? 'Receipt Number' : 'Invoice Number'}
                 </label>
-                {!draft.id && draft.docNumber !== defaultAutoNumber && (
-                  <button
-                    type="button"
-                    onClick={() => onChange(recalculateDocument({ docNumber: defaultAutoNumber }))}
-                    className="text-[11px] font-medium text-[#a37500] hover:underline"
-                  >
-                    Use Auto ({defaultAutoNumber})
-                  </button>
-                )}
+                <button
+                  type="button"
+                  data-testid="btn-auto-generate-number"
+                  onClick={handleAutoGenerateNumber}
+                  title={`Set to next auto-generated number (${defaultAutoNumber})`}
+                  className="inline-flex items-center gap-1 text-[11px] font-medium text-[#a37500] hover:underline whitespace-nowrap shrink-0"
+                >
+                  <RefreshCw className="w-3 h-3" />
+                  Auto ({defaultAutoNumber})
+                </button>
               </div>
               <input
                 id="doc-number-input"
@@ -374,15 +403,23 @@ export const DocumentEditor: React.FC<DocumentEditorProps> = ({
                 type="text"
                 maxLength={24}
                 value={draft.docNumber}
-                onChange={(e) =>
+                onChange={(e) => {
+                  setManualNumberEdited(true);
                   onChange(
                     recalculateDocument({
                       docNumber: e.target.value.replace(/[^a-zA-Z0-9\-]/g, ''),
                     })
-                  )
-                }
+                  );
+                }}
                 className="w-full h-10 px-3 text-sm font-mono tabular-nums bg-white border border-neutral-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#C38C00]/25 focus:border-[#C38C00]"
               />
+              <p className="mt-1 text-[11px] text-neutral-500">
+                {draft.id
+                  ? `Saved ${docLabel} · Next auto: ${defaultAutoNumber}`
+                  : draft.docNumber === defaultAutoNumber
+                    ? `Auto-generated from ${generatedCount} ${docLabel}${generatedCount === 1 ? '' : 's'} generated`
+                    : `Manual override · Next auto is ${defaultAutoNumber}`}
+              </p>
             </div>
 
             <div>
@@ -639,16 +676,34 @@ export const DocumentEditor: React.FC<DocumentEditorProps> = ({
 
         {/* Bottom Action Bar */}
         <div className="sticky bottom-0 z-10 p-3.5 sm:p-4 border-t border-neutral-200 bg-white flex flex-wrap items-center justify-between gap-2 shrink-0">
-          <button
-            type="button"
-            data-testid="btn-save-document"
-            onClick={handleSaveOnly}
-            disabled={isSaving || isExporting !== null}
-            className="inline-flex items-center justify-center gap-2 px-3.5 sm:px-4 py-2.5 text-xs font-semibold text-neutral-800 bg-neutral-100 hover:bg-neutral-200 rounded-lg transition-colors disabled:opacity-50 whitespace-nowrap shrink-0"
-          >
-            <Save className="w-3.5 h-3.5" />
-            {isSaving ? 'Saving...' : 'Save to History'}
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              data-testid="btn-save-document"
+              onClick={handleSaveOnly}
+              disabled={isSaving || isExporting !== null}
+              className="inline-flex items-center justify-center gap-2 px-3.5 sm:px-4 py-2.5 text-xs font-semibold text-neutral-800 bg-neutral-100 hover:bg-neutral-200 rounded-lg transition-colors disabled:opacity-50 whitespace-nowrap shrink-0"
+            >
+              <Save className="w-3.5 h-3.5" />
+              {isSaving ? 'Saving...' : 'Save to History'}
+            </button>
+
+            {draft.id && onStartNew && (
+              <button
+                type="button"
+                data-testid="btn-new-after-save"
+                onClick={() => {
+                  setFeedback(null);
+                  setManualNumberEdited(false);
+                  onStartNew();
+                }}
+                className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 text-xs font-semibold text-[#a37500] bg-[#FAF4E8] hover:bg-[#F3E7CC] border border-[#E4D0AA] rounded-lg transition-colors whitespace-nowrap shrink-0"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                {isReceipt ? 'New Receipt' : 'New Invoice'}
+              </button>
+            )}
+          </div>
 
           <div className="flex items-center gap-2 ml-auto">
             <button

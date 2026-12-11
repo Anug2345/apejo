@@ -5,6 +5,7 @@ import { jsPDF } from 'jspdf';
 import { ApejoDocumentTemplate } from '../src/components/ApejoDocumentTemplate';
 import {
   amountToWords,
+  computeNextSequence,
   formatOrdinalDate,
   getExportFilename,
   padDocumentNumber,
@@ -160,4 +161,54 @@ const pdf = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
 const pdfBytes = pdf.output('arraybuffer');
 assert.ok(pdfBytes.byteLength > 500, 'A4 PDF binary output generated');
 
-console.log('ALL ACCEPTANCE TESTS PASSED (Template invariants, live mutations, filenames, and A4 PDF output verified).');
+// 6. Verify automatic invoice & receipt numbering based on generated document counts
+assert.equal(padDocumentNumber(computeNextSequence([], 'invoice')), '000001', 'First invoice starts at 000001');
+assert.equal(padDocumentNumber(computeNextSequence([], 'receipt')), '000001', 'First receipt starts at 000001');
+assert.equal(
+  padDocumentNumber(computeNextSequence([{ docType: 'invoice', docNumber: '000001' }], 'invoice')),
+  '000002',
+  'Second invoice increments to 000002'
+);
+assert.equal(
+  padDocumentNumber(
+    computeNextSequence(
+      [
+        { docType: 'invoice', docNumber: '000001' },
+        { docType: 'invoice', docNumber: '000002' },
+        { docType: 'invoice', docNumber: '000003' },
+      ],
+      'invoice'
+    )
+  ),
+  '000004',
+  'Fourth invoice increments to 000004'
+);
+assert.equal(
+  padDocumentNumber(
+    computeNextSequence(
+      [
+        { docType: 'invoice', docNumber: '000001' },
+        { docType: 'invoice', docNumber: '000002' },
+        { docType: 'invoice', docNumber: '000003' },
+      ],
+      'receipt'
+    )
+  ),
+  '000001',
+  'Receipts count independently of generated invoices'
+);
+assert.equal(
+  padDocumentNumber(
+    computeNextSequence(
+      [
+        { docType: 'invoice', docNumber: '000001' },
+        { docType: 'invoice', docNumber: '000003' },
+      ],
+      'invoice'
+    )
+  ),
+  '000004',
+  'Avoids duplicate number if an earlier invoice was deleted'
+);
+
+console.log('ALL ACCEPTANCE TESTS PASSED (Template invariants, live mutations, auto-numbering, filenames, and A4 PDF output verified).');

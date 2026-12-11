@@ -13,6 +13,7 @@ import {
 import { useAuth } from './context/AuthContext';
 import {
   deleteBillingDocument,
+  deleteBillingDocuments,
   listUserDocuments,
   recordDocumentExport,
   saveBillingDocument,
@@ -21,6 +22,7 @@ import {
 } from './lib/billingService';
 import {
   amountToWords,
+  computeNextSequence,
   formatOrdinalDate,
   getExportFilename,
   padDocumentNumber,
@@ -159,9 +161,22 @@ export default function App() {
     }
   }, [authReady, user, refreshDocuments]);
 
+  const generatedInvoiceCount = documents.filter((d) => d.docType === 'invoice').length;
+  const generatedReceiptCount = documents.filter((d) => d.docType === 'receipt').length;
+  const nextAutoInvoiceSeq = computeNextSequence(documents, 'invoice');
+  const nextAutoReceiptSeq = computeNextSequence(documents, 'receipt');
+
+  const effectiveSettings: BusinessSettings | null = businessSettings
+    ? {
+        ...businessSettings,
+        nextInvoiceNumber: nextAutoInvoiceSeq,
+        nextReceiptNumber: nextAutoReceiptSeq,
+      }
+    : null;
+
   const handleStartNewDocument = (docType: DocumentType) => {
-    if (!user || !businessSettings) return;
-    setEditorDraft(createFreshDraft(user.uid, docType, businessSettings));
+    if (!user || !effectiveSettings) return;
+    setEditorDraft(createFreshDraft(user.uid, docType, effectiveSettings));
     setActiveView('editor');
     setMobileMenuOpen(false);
   };
@@ -176,14 +191,14 @@ export default function App() {
     docToSave: BillingDocument,
     options?: { exportFormat?: 'pdf' | 'png' }
   ): Promise<BillingDocument> => {
-    if (!user || !businessSettings) {
+    if (!user || !effectiveSettings) {
       throw new Error('Workspace session is not ready.');
     }
 
     const { savedDoc, nextSettings } = await saveBillingDocument(
       user.uid,
       docToSave,
-      businessSettings,
+      effectiveSettings,
       {
         incrementCounterIfNew: !docToSave.id,
         exportFormat: options?.exportFormat,
@@ -242,7 +257,23 @@ export default function App() {
 
   const handleDeleteDocument = async (docId: string) => {
     await deleteBillingDocument(docId);
+    setEditorDraft((prev) => (prev?.id === docId ? { ...prev, id: undefined } : prev));
     if (user) await refreshDocuments(user.uid);
+    setQuickExportNotice({
+      type: 'success',
+      text: 'Deleted document from history.',
+    });
+  };
+
+  const handleDeleteDocuments = async (docIds: string[]) => {
+    await deleteBillingDocuments(docIds);
+    const idSet = new Set(docIds);
+    setEditorDraft((prev) => (prev?.id && idSet.has(prev.id) ? { ...prev, id: undefined } : prev));
+    if (user) await refreshDocuments(user.uid);
+    setQuickExportNotice({
+      type: 'success',
+      text: `Deleted ${docIds.length} ${docIds.length === 1 ? 'document' : 'documents'} from history.`,
+    });
   };
 
   const handleSaveBusinessSettings = async (
@@ -480,10 +511,10 @@ export default function App() {
 
         {/* Active View Content */}
         <main className="flex-1 min-w-0">
-          {activeView === 'dashboard' && (
+          {activeView === 'dashboard' && effectiveSettings && (
             <DashboardView
               documents={documents}
-              settings={businessSettings}
+              settings={effectiveSettings}
               isLoading={isLoadingDocs}
               onCreateInvoice={() => handleStartNewDocument('invoice')}
               onCreateReceipt={() => handleStartNewDocument('receipt')}
@@ -493,32 +524,39 @@ export default function App() {
             />
           )}
 
-          {activeView === 'editor' && editorDraft && (
+          {activeView === 'editor' && editorDraft && effectiveSettings && (
             <DocumentEditor
               draft={editorDraft}
-              settings={businessSettings}
+              settings={effectiveSettings}
+              generatedCount={
+                editorDraft.docType === 'receipt'
+                  ? generatedReceiptCount
+                  : generatedInvoiceCount
+              }
               onChange={setEditorDraft}
               onSave={handleSaveDocument}
+              onStartNew={() => handleStartNewDocument(editorDraft.docType)}
               onOpenSettings={() => setActiveView('settings')}
             />
           )}
 
-          {activeView === 'history' && (
+          {activeView === 'history' && effectiveSettings && (
             <HistoryView
               documents={documents}
-              settings={businessSettings}
+              settings={effectiveSettings}
               isLoading={isLoadingDocs}
               onOpenDocument={handleOpenDocument}
               onQuickExport={handleQuickExport}
               onVoidDocument={handleVoidDocument}
               onDeleteDocument={handleDeleteDocument}
+              onDeleteDocuments={handleDeleteDocuments}
               onCreateInvoice={() => handleStartNewDocument('invoice')}
             />
           )}
 
-          {activeView === 'settings' && (
+          {activeView === 'settings' && effectiveSettings && (
             <SettingsView
-              settings={businessSettings}
+              settings={effectiveSettings}
               userEmail={user.email || ''}
               isUnlocked={isSettingsUnlocked}
               onAuthorize={authorizeSettingsAccess}
